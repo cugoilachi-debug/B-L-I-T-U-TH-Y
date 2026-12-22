@@ -1,0 +1,726 @@
+
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bé lái tàu thủy - Bé vui giao thông đường thủy</title>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;font-family:Arial,sans-serif;background:#8be0f5}
+button{border:0;border-radius:15px;padding:11px 15px;background:#087e9b;color:white;font-weight:900;font-size:clamp(12px,1.1vw,17px);cursor:pointer;box-shadow:0 4px 0 #07566a}
+button:active{transform:translateY(3px);box-shadow:0 1px 0 #07566a}
+#scene{position:fixed;inset:0;width:100%;height:100%;display:block}
+#cam{position:fixed;width:1px;height:1px;opacity:0;pointer-events:none}
+#hud{position:fixed;inset:0;pointer-events:none}
+#top{position:absolute;top:1.2%;left:50%;transform:translateX(-50%);width:min(980px,74vw);padding:9px 15px;border:4px solid white;border-radius:21px;background:#fffffff0;text-align:center;box-shadow:0 5px 16px #164a5540}
+#brand{font-size:clamp(19px,2.3vw,35px);font-weight:1000;color:#075b72}
+#question{font-size:clamp(18px,1.9vw,29px);font-weight:1000;color:#78410a;margin-top:3px}
+#round{font-size:clamp(11px,1vw,16px);font-weight:900;color:#237083;margin-top:3px}
+#tools{position:absolute;top:1.5%;right:1%;display:flex;gap:6px;pointer-events:auto}
+#tools button{font-size:clamp(9px,.9vw,13px);padding:8px 9px}
+#status{position:absolute;top:2%;left:1%;max-width:22vw;padding:8px 10px;border-radius:12px;background:#fffffff0;color:#075b72;font-size:clamp(10px,.85vw,13px);font-weight:1000}
+#direction{position:absolute;left:50%;bottom:17%;transform:translateX(-50%);display:flex;gap:8px;align-items:center}
+.laneHint{min-width:clamp(90px,11vw,155px);padding:8px 10px;border:3px solid white;border-radius:15px;background:#174e61df;color:white;text-align:center;font-weight:1000;font-size:clamp(11px,1.1vw,17px);box-shadow:0 4px 0 #123744}
+.laneHint.active{background:#ffe34d;color:#174e61;transform:scale(1.08);box-shadow:0 0 0 4px #fff7a8,0 5px 0 #9a7618}
+#feedback{position:absolute;top:25%;left:0;right:0;text-align:center;font-size:clamp(27px,4vw,58px);font-weight:1000;color:#fff51c;text-shadow:0 4px 5px #07556b;pointer-events:none}
+#start,#finish{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;text-align:center;padding:15px;background:linear-gradient(145deg,#b8f0ff,#e5ffd8 65%,#fff0b6)}
+.panel{width:min(960px,96vw);padding:22px;border:7px solid white;border-radius:30px;background:#ffffffed;box-shadow:0 14px 35px #164a5540}
+.panel h1{margin:0;color:#075b72;font-size:clamp(29px,4.5vw,60px)}
+.panel p{color:#315d65;font-weight:800;font-size:clamp(15px,1.6vw,22px);margin:10px}
+.bigBoat{font-size:clamp(75px,10vw,125px);margin:5px}
+#finish{display:none}
+#finish .medal{font-size:clamp(90px,16vw,170px)}
+@media(max-width:700px){
+ #top{width:96vw;top:1%;padding:7px}
+ #tools{top:auto;bottom:1%;left:1%;right:auto}
+ #tools button{font-size:9px;padding:7px}
+ #status{top:auto;bottom:9%;left:2%;max-width:55vw}
+ #direction{bottom:17%;gap:4px}
+ .laneHint{min-width:28vw;padding:7px 3px;font-size:10px}
+}
+</style>
+</head>
+<body>
+
+<canvas id="scene"></canvas>
+<video id="cam" autoplay muted playsinline></video>
+
+<div id="hud">
+ <div id="top">
+  <div id="brand">🚤 BÉ LÁI TÀU THỦY – KHÁM PHÁ SÔNG NƯỚC 🚤</div>
+  <div id="question"></div>
+  <div id="round"></div>
+ </div>
+ <div id="tools">
+  <button onclick="startCamera()">📷 Bật camera</button>
+  <button onclick="calibrateHead()">🎯 Căn giữa</button>
+  <button onclick="repeatQuestion()">🔊 Nghe lại</button>
+  <button onclick="fullScreen()">⛶ Toàn màn hình</button>
+ </div>
+ <div id="status">Camera chưa bật • Dùng phím ← → để thử</div>
+ <div id="feedback"></div>
+ <div id="direction">
+  <div class="laneHint" id="hintLeft">⬅ SANG TRÁI</div>
+  <div class="laneHint active" id="hintCenter">⬆ ĐI THẲNG</div>
+  <div class="laneHint" id="hintRight">SANG PHẢI ➡</div>
+ </div>
+</div>
+
+<div id="start">
+ <div class="panel">
+  <h1>🌊 BÉ LÁI TÀU THỦY 🌊</h1>
+  <div class="bigBoat">🚤</div>
+  <p><b>CHUYẾN DU NGOẠN KHÁM PHÁ GIAO THÔNG ĐƯỜNG THỦY</b></p>
+  <p>
+   Bé nghiêng hoặc dịch đầu sang phải – tàu sang phải.<br>
+   Bé nghiêng hoặc dịch đầu sang trái – tàu sang trái.<br>
+   Giữ đầu ở giữa – tàu đi thẳng.
+  </p>
+  <p>Ba biển đáp án nổi trên sông. Bé điều khiển tàu đến biển có hình đúng nhé!</p>
+  <button onclick="beginGame()">KHỞI HÀNH 🚤</button>
+  <p style="font-size:13px">Cho phép trình duyệt sử dụng camera. Có thể dùng phím mũi tên để chơi thử.</p>
+ </div>
+</div>
+
+<div id="finish">
+ <div class="panel">
+  <div class="medal">🏆</div>
+  <h1>HOAN HÔ THUYỀN TRƯỞNG NHÍ!</h1>
+  <p id="finalScore"></p>
+  <button onclick="restartGame()">CHƠI LẠI 🔄</button>
+ </div>
+</div>
+
+<script>
+const canvas=document.getElementById("scene"),ctx=canvas.getContext("2d");
+const $=id=>document.getElementById(id);
+let W=innerWidth,H=innerHeight,DPR=1;
+
+function resize(){
+ W=innerWidth;H=innerHeight;
+ DPR=Math.min(devicePixelRatio||1,2);
+ canvas.width=W*DPR;
+ canvas.height=H*DPR;
+ ctx.setTransform(DPR,0,0,DPR,0,0);
+}
+addEventListener("resize",resize);
+resize();
+
+const questionBank=[
+ {q:"Phương tiện nào đi trên mặt nước?",a:[["🚤","THUYỀN",1],["🚗","Ô TÔ",0],["✈️","MÁY BAY",0]],hint:"Thuyền đi trên mặt nước."},
+ {q:"Thuyền đi ở đâu?",a:[["🌊","SÔNG, HỒ",1],["🛣️","ĐƯỜNG BỘ",0],["🚆","ĐƯỜNG RAY",0]],hint:"Thuyền đi trên sông và hồ."},
+ {q:"Khi đi thuyền, bé cần mặc gì?",a:[["🦺","ÁO PHAO",1],["🧥","ÁO KHOÁC",0],["👒","MŨ RỘNG VÀNH",0]],hint:"Đi thuyền bé phải mặc áo phao."},
+ {q:"Phương tiện nào chở khách trên sông?",a:[["🛳️","TÀU KHÁCH",1],["🚲","XE ĐẠP",0],["🚌","XE BUÝT",0]],hint:"Tàu khách chở mọi người đi trên sông."},
+ {q:"Khi ngồi trên thuyền, bé nên làm gì?",a:[["🪑","NGỒI YÊN",1],["🧍","ĐỨNG LÊN",0],["🤸","ĐÙA NGHỊCH",0]],hint:"Bé ngồi yên và nghe lời người lớn."},
+ {q:"Ai là người lái tàu thủy?",a:[["🧑‍✈️","THUYỀN TRƯỞNG",1],["👨‍🍳","ĐẦU BẾP",0],["🧑‍⚕️","BÁC SĨ",0]],hint:"Thuyền trưởng là người điều khiển tàu."},
+ {q:"Tàu thủy chạy ở đâu?",a:[["🌊","TRÊN SÔNG, BIỂN",1],["🚦","TRÊN ĐƯỜNG PHỐ",0],["🛤️","TRÊN ĐƯỜNG RAY",0]],hint:"Tàu thủy chạy trên sông và biển."},
+ {q:"Khi đi thuyền, bé có được thò tay xuống nước không?",a:[["🙅","KHÔNG ĐƯỢC",1],["🙋","ĐƯỢC THÒ TAY",0],["🤹","ĐỨNG LÊN NGHỊCH",0]],hint:"Bé không thò tay xuống nước và luôn ngồi an toàn."}
+];
+
+let questions=[],qIndex=0,score=0,playing=false,answered=false;
+let boatX=.5,targetX=.5,currentLane=1,obstacleZ=0,waterScroll=0,lastTime=0,rafId=0;
+let obstacleChoices=[];
+let camera=null,faceTracker=null,neutralFaceX=null,faceWidth=.3,faceSeen=false,headOffset=0;
+
+const laneCenters=[.18,.5,.82];
+
+function say(text){
+ if(!("speechSynthesis" in window))return;
+ const u=new SpeechSynthesisUtterance(text);
+ u.lang="vi-VN";u.rate=.9;u.pitch=1.08;
+ const voice=speechSynthesis.getVoices().find(v=>v.lang.toLowerCase().startsWith("vi"));
+ if(voice)u.voice=voice;
+ speechSynthesis.speak(u);
+}
+
+function sayQuestionAndAnswers(){
+ if(!("speechSynthesis" in window))return;
+ speechSynthesis.cancel();
+ const q=questions[qIndex];
+ const lines=[
+  q.q,
+  "Bé hãy nghe ba đáp án nhé.",
+  "Bên trái: "+obstacleChoices[0][1]+".",
+  "Ở giữa: "+obstacleChoices[1][1]+".",
+  "Bên phải: "+obstacleChoices[2][1]+".",
+  "Bé lái tàu đến đáp án đúng nào!"
+ ];
+ lines.forEach(line=>{
+  const u=new SpeechSynthesisUtterance(line);
+  u.lang="vi-VN";u.rate=.86;u.pitch=1.08;
+  const voice=speechSynthesis.getVoices().find(v=>v.lang.toLowerCase().startsWith("vi"));
+  if(voice)u.voice=voice;
+  speechSynthesis.speak(u);
+ });
+}
+
+function shuffle(arr){
+ const a=[...arr];
+ for(let i=a.length-1;i>0;i--){
+  const j=Math.floor(Math.random()*(i+1));
+  [a[i],a[j]]=[a[j],a[i]];
+ }
+ return a;
+}
+
+function beginGame(){
+ questions=shuffle(questionBank);
+ qIndex=0;score=0;
+ boatX=targetX=.5;
+ currentLane=1;
+ obstacleZ=0;waterScroll=0;
+ playing=true;
+ $("start").style.display="none";
+ $("finish").style.display="none";
+ loadQuestion();
+ if(!rafId)rafId=requestAnimationFrame(animate);
+ startCamera();
+}
+
+function loadQuestion(){
+ answered=false;
+ obstacleZ=0;
+ currentLane=1;
+ targetX=laneCenters[1];
+ boatX=.5;
+ obstacleChoices=shuffle(questions[qIndex].a);
+
+ $("question").textContent=questions[qIndex].q;
+ $("round").textContent=`CHUYẾN ${qIndex+1}/${questions.length} • ⭐ ${score}`;
+ $("feedback").textContent="";
+
+ updateLaneHints();
+ sayQuestionAndAnswers();
+}
+
+function repeatQuestion(){
+ if(playing)sayQuestionAndAnswers();
+}
+
+function updateLaneHints(){
+ $("hintLeft").classList.toggle("active",currentLane===0);
+ $("hintCenter").classList.toggle("active",currentLane===1);
+ $("hintRight").classList.toggle("active",currentLane===2);
+}
+
+function steerLane(lane){
+ if(!playing||answered)return;
+ currentLane=Math.max(0,Math.min(2,lane));
+ targetX=laneCenters[currentLane];
+ updateLaneHints();
+}
+
+function laneScreenX(lane,z){
+ const spread=.07+.28*Math.pow(z,1.15);
+ return .5+(lane-1)*spread;
+}
+
+function projectY(z){
+ return H*.29+Math.pow(z,1.65)*H*.48;
+}
+
+function drawScenery(dt){
+
+ const sky=ctx.createLinearGradient(0,0,0,H*.48);
+ sky.addColorStop(0,"#68d3f3");
+ sky.addColorStop(1,"#d9f7d7");
+ ctx.fillStyle=sky;
+ ctx.fillRect(0,0,W,H);
+
+ ctx.fillStyle="#ffe98c";
+ ctx.beginPath();
+ ctx.arc(W*.83,H*.13,Math.min(W,H)*.055,0,Math.PI*2);
+ ctx.fill();
+
+ // Hai bờ sông và hàng cây
+ ctx.fillStyle="#78bd68";
+ ctx.beginPath();
+ ctx.moveTo(0,H*.34);
+ ctx.quadraticCurveTo(W*.18,H*.23,W*.34,H*.38);
+ ctx.lineTo(W*.39,H*.52);
+ ctx.lineTo(0,H*.58);
+ ctx.closePath();
+ ctx.fill();
+
+ ctx.beginPath();
+ ctx.moveTo(W,H*.32);
+ ctx.quadraticCurveTo(W*.82,H*.22,W*.66,H*.38);
+ ctx.lineTo(W*.61,H*.52);
+ ctx.lineTo(W,H*.58);
+ ctx.closePath();
+ ctx.fill();
+
+ for(let side of [-1,1]){
+  for(let i=0;i<7;i++){
+   const x=side<0?W*(.025+i*.045):W*(.975-i*.045);
+   const y=H*(.30+(i%3)*.025);
+   const s=H*(.025+(i%2)*.012);
+   ctx.font=`${s*2}px serif`;
+   ctx.textAlign="center";
+   ctx.fillText(i%2?"🌴":"🌳",x,y);
+  }
+ }
+
+ // Một cây cầu nhỏ ở xa
+ ctx.strokeStyle="#a86d42";
+ ctx.lineWidth=Math.max(7,H*.012);
+ ctx.beginPath();
+ ctx.moveTo(W*.35,H*.36);
+ ctx.quadraticCurveTo(W*.5,H*.20,W*.65,H*.36);
+ ctx.stroke();
+
+ ctx.strokeStyle="#f5d39b";
+ ctx.lineWidth=Math.max(3,H*.006);
+ ctx.beginPath();
+ ctx.moveTo(W*.35,H*.36);
+ ctx.lineTo(W*.65,H*.36);
+ ctx.stroke();
+
+ // Mặt sông phối cảnh
+ ctx.fillStyle="#20aeca";
+ ctx.beginPath();
+ ctx.moveTo(W*.37,H*.34);
+ ctx.lineTo(W*.63,H*.34);
+ ctx.lineTo(W*1.05,H*1.04);
+ ctx.lineTo(-W*.05,H*1.04);
+ ctx.closePath();
+ ctx.fill();
+
+ const water=ctx.createLinearGradient(0,H*.35,0,H);
+ water.addColorStop(0,"#45d2e8");
+ water.addColorStop(1,"#087fae");
+ ctx.fillStyle=water;
+ ctx.beginPath();
+ ctx.moveTo(W*.37,H*.34);
+ ctx.lineTo(W*.63,H*.34);
+ ctx.lineTo(W*1.05,H*1.04);
+ ctx.lineTo(-W*.05,H*1.04);
+ ctx.closePath();
+ ctx.fill();
+
+ // Sóng nước chuyển động
+ for(let i=0;i<13;i++){
+  const z=((i/13+waterScroll)%1);
+  const y=H*.37+z*H*.60;
+  const half=W*(.13+z*.44);
+  ctx.strokeStyle=`rgba(225,255,255,${.18+z*.35})`;
+  ctx.lineWidth=1+z*3;
+  ctx.beginPath();
+
+  for(let k=0;k<5;k++){
+   const x=W*.5-half+(k/4)*half*2;
+   const yy=y+Math.sin(k*1.7+i)*H*.006;
+   if(k===0)ctx.moveTo(x,yy);
+   else ctx.lineTo(x,yy);
+  }
+  ctx.stroke();
+ }
+
+ // Bọt sóng hai bên
+ for(let i=0;i<8;i++){
+  const z=((i/8+waterScroll*.55)%1);
+  const y=H*.38+z*H*.58;
+  const half=W*(.13+z*.43);
+
+  for(let side of [-1,1]){
+   const x=W*.5+side*half;
+   ctx.fillStyle="#d6ffff";
+   ctx.beginPath();
+   ctx.arc(x,y,2+z*5,0,Math.PI*2);
+   ctx.fill();
+  }
+ }
+}
+
+function roundRect(x,y,w,h,r,fill,stroke){
+ ctx.beginPath();
+ ctx.roundRect(x,y,w,h,r);
+ if(fill){
+  ctx.fillStyle=fill;
+  ctx.fill();
+ }
+ if(stroke){
+  ctx.strokeStyle=stroke;
+  ctx.lineWidth=Math.max(2,w*.018);
+  ctx.stroke();
+ }
+}
+
+function drawAnswerBuoy(option,lane,z){
+
+ const x=laneScreenX(lane,z)*W;
+ const y=projectY(z);
+ const w=W*(.055+.17*z);
+ const h=H*(.09+.12*z);
+ const left=x-w/2;
+ const top=y-h/2;
+
+ // Phao nổi dưới biển đáp án
+ ctx.fillStyle="#f5a623";
+ ctx.beginPath();
+ ctx.ellipse(x,y+h*.53,w*.48,h*.13,0,0,Math.PI*2);
+ ctx.fill();
+
+ ctx.fillStyle="#fff";
+ ctx.beginPath();
+ ctx.ellipse(x,y+h*.53,w*.30,h*.075,0,0,Math.PI*2);
+ ctx.fill();
+
+ // Bảng đáp án lớn
+ roundRect(left,top,w,h,Math.max(8,w*.08),"#fffdf1","#087c9b");
+
+ ctx.fillStyle="#f5a623";
+ ctx.fillRect(left,top,w,h*.12);
+
+ ctx.fillStyle="#fff4ad";
+ ctx.fillRect(left+w*.08,top+h*.035,w*.16,h*.045);
+ ctx.fillRect(left+w*.76,top+h*.035,w*.16,h*.045);
+
+ // Hình minh họa lớn
+ ctx.textAlign="center";
+ ctx.textBaseline="middle";
+ ctx.font=`${Math.max(27,h*.52)}px Arial`;
+ ctx.fillStyle="#222";
+ ctx.fillText(option[0],x,top+h*.48);
+
+ // Tên đáp án
+ const label=option[1];
+ const fontSize=Math.max(12,Math.min(26,h*.18));
+
+ ctx.font=`1000 ${fontSize}px Arial`;
+ ctx.fillStyle="#075b72";
+
+ const words=label.split(" ");
+ let lines=[],line="";
+
+ for(const word of words){
+  const test=(line+" "+word).trim();
+  if(ctx.measureText(test).width>w*.86&&line){
+   lines.push(line);
+   line=word;
+  }else{
+   line=test;
+  }
+ }
+
+ if(line)lines.push(line);
+
+ const shown=lines.slice(0,2);
+ const lineH=fontSize*1.12;
+ const startY=top+h*.80-(shown.length-1)*lineH/2;
+
+ shown.forEach((s,i)=>ctx.fillText(s,x,startY+i*lineH));
+
+ // Cọc phao hai bên
+ ctx.fillStyle="#ef553f";
+ ctx.fillRect(left+w*.08,top+h*.95,w*.12,h*.17);
+ ctx.fillRect(left+w*.80,top+h*.95,w*.12,h*.17);
+
+ ctx.fillStyle="#fff";
+ ctx.fillRect(left+w*.085,top+h*1.02,w*.11,h*.03);
+ ctx.fillRect(left+w*.805,top+h*1.02,w*.11,h*.03);
+}
+
+function drawBoat(){
+
+ const x=W*boatX,y=H*.89;
+ ctx.save();
+ ctx.translate(x,y);
+
+ // Bóng trên nước
+ ctx.fillStyle="#003e5960";
+ ctx.beginPath();
+ ctx.ellipse(0,H*.075,W*.13,H*.025,0,0,Math.PI*2);
+ ctx.fill();
+
+ // Mũi thuyền nhìn từ phía sau
+ ctx.fillStyle="#f5a623";
+ ctx.beginPath();
+ ctx.moveTo(-W*.105,H*.055);
+ ctx.lineTo(-W*.075,-H*.055);
+ ctx.quadraticCurveTo(0,-H*.16,W*.075,-H*.055);
+ ctx.lineTo(W*.105,H*.055);
+ ctx.quadraticCurveTo(0,H*.105,-W*.105,H*.055);
+ ctx.closePath();
+ ctx.fill();
+
+ ctx.strokeStyle="#fff0b0";
+ ctx.lineWidth=5;
+ ctx.stroke();
+
+ // Sàn thuyền
+ ctx.fillStyle="#b85c2e";
+ ctx.beginPath();
+ ctx.moveTo(-W*.075,H*.015);
+ ctx.lineTo(-W*.055,-H*.045);
+ ctx.lineTo(W*.055,-H*.045);
+ ctx.lineTo(W*.075,H*.015);
+ ctx.closePath();
+ ctx.fill();
+
+ // Ghế thuyền
+ ctx.fillStyle="#fff1c2";
+ ctx.fillRect(-W*.035,-H*.035,W*.07,H*.025);
+
+ // Hai vệt sóng sau thuyền
+ ctx.strokeStyle="#e2ffff";
+ ctx.lineWidth=4;
+ ctx.beginPath();
+ ctx.moveTo(-W*.10,H*.06);
+ ctx.quadraticCurveTo(-W*.17,H*.10,-W*.22,H*.13);
+ ctx.moveTo(W*.10,H*.06);
+ ctx.quadraticCurveTo(W*.17,H*.10,W*.22,H*.13);
+ ctx.stroke();
+
+ ctx.restore();
+}
+
+// NHẬN DIỆN KHUÔN MẶT BẰNG MEDIAPIPE
+
+function updateLaneFromFace(face){
+
+ const center=(face[33].x+face[263].x)/2;
+ const width=Math.max(.12,Math.abs(face[234].x-face[454].x));
+
+ if(neutralFaceX===null){
+  neutralFaceX=center;
+  faceWidth=width;
+  $("status").textContent="Đã nhận diện mặt • Giữ đầu thẳng để bắt đầu";
+  return;
+ }
+
+ // Đầu sang phải -> tàu sang phải
+ headOffset=(neutralFaceX-center)/faceWidth;
+
+ if(headOffset>.14){
+  steerLane(2);
+ }
+ else if(headOffset<-.14){
+  steerLane(0);
+ }
+ else if(Math.abs(headOffset)<.075){
+  steerLane(1);
+ }
+
+ $("status").textContent=currentLane===0
+  ?"ĐẦU SANG TRÁI ← TÀU SANG TRÁI"
+  :currentLane===2
+  ?"ĐẦU SANG PHẢI → TÀU SANG PHẢI"
+  :"ĐẦU Ở GIỮA ↑ TÀU ĐI THẲNG";
+}
+
+function onFaceResults(results){
+
+ const face=results.multiFaceLandmarks?.[0];
+
+ if(!face){
+  faceSeen=false;
+  $("status").textContent="Chưa thấy khuôn mặt • Nhìn về phía camera";
+  return;
+ }
+
+ faceSeen=true;
+ updateLaneFromFace(face);
+}
+
+async function startCamera(){
+
+ if(camera)return;
+
+ try{
+
+  if(!navigator.mediaDevices?.getUserMedia)
+   throw new Error("Camera cần HTTPS hoặc localhost");
+
+  $("status").textContent="Đang bật camera...";
+
+  faceTracker=new FaceMesh({
+   locateFile:file=>
+   `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`
+  });
+
+  faceTracker.setOptions({
+   maxNumFaces:1,
+   refineLandmarks:true,
+   minDetectionConfidence:.65,
+   minTrackingConfidence:.65
+  });
+
+  faceTracker.onResults(onFaceResults);
+
+  camera=new Camera($("cam"),{
+   onFrame:async()=>{
+    if(faceTracker)
+     await faceTracker.send({image:$("cam")});
+   },
+   width:1280,
+   height:720
+  });
+
+  await camera.start();
+
+  $("status").textContent="Camera đã bật • Giữ đầu thẳng để căn giữa";
+
+ }catch(err){
+
+  camera=null;
+  $("status").textContent="Camera chưa bật • Dùng phím ← →";
+
+  alert("Không mở được camera. Hãy cấp quyền camera và mở trò chơi bằng HTTPS hoặc localhost.");
+
+  console.error(err);
+ }
+}
+
+function calibrateHead(){
+
+ if(!faceSeen){
+  $("status").textContent="Chưa thấy mặt • Hãy nhìn thẳng vào camera";
+  say("Bé hãy nhìn thẳng vào camera nhé!");
+  return;
+ }
+
+ neutralFaceX=null;
+ currentLane=1;
+ targetX=laneCenters[1];
+
+ $("status").textContent="Đang căn giữa • Giữ đầu thẳng nhé";
+ say("Bé giữ đầu thẳng để căn giữa nhé!");
+}
+
+// KIỂM TRA ĐÁP ÁN
+
+function evaluateAnswer(){
+
+ if(answered)return;
+
+ const selected=obstacleChoices[currentLane];
+
+ if(selected&&selected[2]){
+
+  answered=true;
+  score++;
+
+  $("feedback").textContent="⭐ CHÍNH XÁC! BÉ GIỎI QUÁ! ⭐";
+
+  say("Chính xác! Đáp án là "+selected[1]+". Bé giỏi quá!");
+
+  setTimeout(()=>{
+   qIndex++;
+
+   if(qIndex>=questions.length)
+    finishGame();
+   else
+    loadQuestion();
+
+  },1900);
+
+ }else{
+
+  answered=true;
+
+  const correct=obstacleChoices.find(a=>a[2]);
+
+  $("feedback").textContent="🚧 MÌNH THỬ LẠI NHÉ!";
+
+  say("Chưa đúng rồi. Đáp án đúng là "+correct[1]+". "+questions[qIndex].hint);
+
+  setTimeout(()=>{
+   obstacleZ=0;
+   answered=false;
+   currentLane=1;
+   targetX=laneCenters[1];
+   boatX=.5;
+
+   updateLaneHints();
+   $("feedback").textContent="";
+
+  },2200);
+ }
+}
+
+// TỐC ĐỘ TÀU VÀ SÓNG NƯỚC
+
+function draw(dt){
+
+ drawScenery(dt);
+
+ if(playing&&!answered){
+
+  obstacleZ+=dt*.00016;
+  waterScroll=(waterScroll+dt*.00052)%1;
+
+  if(obstacleZ>=1)
+   evaluateAnswer();
+ }
+
+ if(playing&&!answered){
+  obstacleChoices.forEach((a,i)=>{
+   drawAnswerBuoy(a,i,obstacleZ);
+  });
+ }
+
+ boatX+=(targetX-boatX)*.16;
+
+ drawBoat();
+}
+
+function animate(time){
+
+ if(!playing){
+  rafId=0;
+  return;
+ }
+
+ const dt=Math.min(40,time-(lastTime||time));
+
+ lastTime=time;
+ draw(dt);
+
+ rafId=requestAnimationFrame(animate);
+}
+
+// KẾT THÚC TRÒ CHƠI
+
+function finishGame(){
+
+ playing=false;
+ $("finish").style.display="flex";
+
+ $("finalScore").textContent=
+ `Bé trả lời đúng ${score}/${questions.length} câu. Chúc mừng thuyền trưởng nhí!`;
+
+ say("Chúc mừng thuyền trưởng nhí! Bé đã hoàn thành chuyến du ngoạn an toàn.");
+}
+
+function restartGame(){
+ $("finish").style.display="none";
+ beginGame();
+}
+
+function fullScreen(){
+
+ if(!document.fullscreenElement)
+  document.documentElement.requestFullscreen?.();
+ else
+  document.exitFullscreen?.();
+}
+
+// ĐIỀU KHIỂN BẰNG BÀN PHÍM KHI CẦN
+
+addEventListener("keydown",e=>{
+
+ if(e.key==="ArrowLeft")
+  steerLane(Math.max(0,currentLane-1));
+
+ if(e.key==="ArrowRight")
+  steerLane(Math.min(2,currentLane+1));
+
+});
+
+</script>
+</body>
+</html>
